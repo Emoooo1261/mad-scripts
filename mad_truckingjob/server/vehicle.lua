@@ -218,32 +218,54 @@ local function isVehicleInsideSpawnZone(vehicle, spawnAreaZone)
     return false
 end
 
+local function isSpawnAreaOccupied(spawnCoords, vehicles)
+    local spawnAreaZone = createSpawnAreaZone(spawnCoords)
+
+    for _, vehicle in ipairs(vehicles) do
+        if DoesEntityExist(vehicle) and isVehicleInsideSpawnZone(vehicle, spawnAreaZone) then
+            return true
+        end
+    end
+
+    return false
+end
+
 local function detSpawnCoords(coordsList)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-coordsList=', coordsList)
 
     local vehicles = GetAllVehicles()  -- TODO is there a better way to do this?
     local notOccupiedCoords = nil
+    local resCoordsIndex = 0
 
-    for _, spawnCoords in ipairs(coordsList) do
-        local spawnAreaZone = createSpawnAreaZone(spawnCoords)
-        local isOccupied = false
-
-        for _, vehicle in ipairs(vehicles) do
-            if DoesEntityExist(vehicle) and isVehicleInsideSpawnZone(vehicle, spawnAreaZone) then
-                isOccupied = true
-                break
-            end
-        end
-
-        if not isOccupied then
+    for coordsIndex, spawnCoords in ipairs(coordsList) do
+        if not isSpawnAreaOccupied(spawnCoords, vehicles) then
             notOccupiedCoords = spawnCoords
+            resCoordsIndex = coordsIndex
             -- break  -- TODO uncomment (debugging)
         end
     end
 
     lib.print.debug('[OUT]', func_name, '-notOccupiedCoords=', notOccupiedCoords)
-    return notOccupiedCoords
+    return notOccupiedCoords, resCoordsIndex
+end
+
+local function detSpawnCoordsPair(truckCoordsList, trailerCoordsList)
+    if #truckCoordsList ~= #trailerCoordsList then
+        error('Truck and trailer spawn coordinate lists must have matching lengths!', 1)
+    end
+
+    local vehicles = GetAllVehicles()
+
+    for spawnIndex, truckCoords in ipairs(truckCoordsList) do
+        local trailerCoords = trailerCoordsList[spawnIndex]
+        if not isSpawnAreaOccupied(truckCoords, vehicles)
+            and not isSpawnAreaOccupied(trailerCoords, vehicles) then
+            return truckCoords, trailerCoords, spawnIndex
+        end
+    end
+
+    return nil, nil, nil
 end
 
 function RegisterVehiclesForClient(source, citizenId, truck, trailer)
@@ -272,19 +294,10 @@ function RegisterVehiclesForClient(source, citizenId, truck, trailer)
     return truckNetId, trailerNetId
 end
 
-function SpawnVehicle(model, type, coordsList)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-model=', model, '-type=', type, '-coords=', coordsList)
-
-    local spawnCoords = detSpawnCoords(coordsList)
-    if not spawnCoords then
-        return nil, false
-    end
-
-    -- Spawn vehicle
+local function createVehicleAtSpawnCoords(model, vehicleType, spawnCoords)
     local vehicle = CreateVehicleServerSetter(
         joaat(model),
-        type,
+        vehicleType,
         spawnCoords.x,
         spawnCoords.y,
         spawnCoords.z,
@@ -292,14 +305,59 @@ function SpawnVehicle(model, type, coordsList)
     )
 
     if not vehicle or vehicle == 0 or not DoesEntityExist(vehicle) then
-        error('Failed to spawn truck!', 1)
+        return nil
     end
 
-    -- Keep entity persistent
     SetEntityOrphanMode(vehicle, 2)
+    return vehicle
+end
+
+function SpawnVehicle(model, vehicleType, coordsList)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-model=', model, '-type=', vehicleType, '-coords=', coordsList)
+
+    local spawnCoords, _ = detSpawnCoords(coordsList)
+    if not spawnCoords then
+        return false, nil, nil
+    end
+
+    local vehicle = createVehicleAtSpawnCoords(model, vehicleType, spawnCoords)
+    if not vehicle then
+        error(string.format('Failed to spawn vehicle model %s!', model), 1)
+    end
 
     lib.print.debug('[OUT]', func_name, '-vehicle=', vehicle)
-    return vehicle, true, spawnCoords
+    return true, vehicle, spawnCoords
+end
+
+function SpawnBothTruckAndTrailer(startBossData)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-startBossData=', startBossData)
+
+    local truckSpawnCoords, trailerSpawnCoords, spawnIndex = detSpawnCoordsPair(
+        startBossData.truckSpawnCoords,
+        startBossData.trailerSpawnCoords
+    )
+    if not spawnIndex then
+        lib.print.debug('[OUT]', func_name, '-spawnIndex=', spawnIndex)
+        return false, nil, nil, nil, nil
+    end
+
+    local truckModel = configServer.vehicles.trucks[math.random(#configServer.vehicles.trucks)]
+    local trailerModel = configServer.vehicles.trailers[math.random(#configServer.vehicles.trailers)]
+    local truck = createVehicleAtSpawnCoords(truckModel, configServer.vehicles.truckType, truckSpawnCoords)
+    if not truck then
+        error(string.format('Failed to spawn truck model %s!', truckModel), 1)
+    end
+
+    local trailer = createVehicleAtSpawnCoords(trailerModel, configServer.vehicles.trailerType, trailerSpawnCoords)
+    if not trailer then
+        DeleteEntity(truck)
+        error(string.format('Failed to spawn trailer model %s!', trailerModel), 1)
+    end
+
+    lib.print.debug('[OUT]', func_name, '-spawnIndex=', spawnIndex, '-truck=', truck, '-trailer=', trailer)
+    return true, truck, trailer, truckSpawnCoords, trailerSpawnCoords
 end
 
 local function isPlayerCloseToVehicle(source, vehicle)

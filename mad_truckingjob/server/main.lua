@@ -5,10 +5,11 @@ local isExpirationThreadRunning = false
 local START_CONTRACT_TIMEOUT_S = 45 * 60  -- 45mins
 local ADD_CONTRACT_TIMEOUT_S = 20 * 60  -- 20mins
 
---- Use this function to get spawn coordinates for a truck based on trailer vec4
+-- -- Use this function to get spawn coordinates for a truck based on trailer vec4
 -- local function truckSpawnInFrontOfTrailer()
 --     local distance = 12
 
+--     local configShared = require 'config.shared'
 --     for _, trailerSpawnCoords in ipairs(configShared.bossPeds[3].trailerSpawnCoords) do
 --         local heading = math.rad(trailerSpawnCoords.w)
 --         local forwardX = -math.sin(heading)
@@ -183,28 +184,32 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
     end
 
     local truck = nil
-    local isTruckSpawnAreaEmpty = false
+    local trailer = nil
     local truckSpawnCoords = nil
+    local trailerSpawnCoords = nil
+    local isSpawnAreaEmpty = false
     if isFirstDelivery then
         -- Spawning vehicles can fail because there another vehicle obstructing the spawn.
         -- This is not an error, but client needs to retry.
-        local truckModel = configServer.vehicles.trucks[math.random(#configServer.vehicles.trucks)]
-        truck, isTruckSpawnAreaEmpty, truckSpawnCoords = SpawnVehicle(truckModel, configServer.vehicles.truckType, startBoss.truckSpawnCoords)
-        if not isTruckSpawnAreaEmpty then
-            warn(string.format('mad_truckingjob:server:startJobContract - Truck spawn area is occupied.'))
+        isSpawnAreaEmpty, truck, trailer, truckSpawnCoords, trailerSpawnCoords = SpawnBothTruckAndTrailer(startBoss)
+        if not isSpawnAreaEmpty then
+            warn(string.format('%s - No matching unoccupied truck/trailer spawn pair.', func_name))
+            return false, nil, nil
+        end
+
+    else
+        local trailerModel = configServer.vehicles.trailers[math.random(#configServer.vehicles.trailers)]
+        isSpawnAreaEmpty, trailer, trailerSpawnCoords = SpawnVehicle(
+            trailerModel,
+            configServer.vehicles.trailerType,
+            startBoss.trailerSpawnCoords
+        )
+        if not isSpawnAreaEmpty then
+            warn(string.format('%s - Trailer spawn area is occupied.', func_name))
             return false, nil, nil
         end
     end
 
-    local trailerModel = configServer.vehicles.trailers[math.random(#configServer.vehicles.trailers)]
-    local trailer, isTrailerSpawnAreaEmpty, trailerSpawnCoords = SpawnVehicle(trailerModel, configServer.vehicles.trailerType, startBoss.trailerSpawnCoords)
-    if not isTrailerSpawnAreaEmpty then
-        if truck then
-            DeleteEntity(truck)
-        end
-        warn(string.format('mad_truckingjob:server:startJobContract - Trailer spawn area is occupied.'))
-        return false, nil, nil
-    end
     RegisterVehiclesForClient(source, citizenId, truck, trailer)
 
     local destination = getDeliveryDestination(contract)
