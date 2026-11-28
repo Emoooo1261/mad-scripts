@@ -5,8 +5,7 @@ local currentJob = {
     destBossId = nil
 }
 
-local isTrailerDelivered = true  -- job has not started
-local selectedFinishJob = false
+local isTrailerDelivered = true
 
 
 function GetCurrentJob()
@@ -29,7 +28,6 @@ function RestoreCurrentJob(contractTitle, destinationBossId, trailerDelivered)
     currentJob.contract = contractTitle
     currentJob.destBossId = destinationBossId
     isTrailerDelivered = trailerDelivered
-    selectedFinishJob = false
 
     lib.print.debug('[OUT]', func_name, '-currentJob=', currentJob)
 end
@@ -41,7 +39,6 @@ function ClearCurrentJob()
     currentJob.contract = nil
     currentJob.destBossId = nil
     isTrailerDelivered = true
-    selectedFinishJob = false
 
     lib.print.debug('[OUT]', func_name, '-currentJob=', currentJob)
 end
@@ -123,9 +120,7 @@ local function openJobsMenu(contracts, currBossPedId)
             end
         end
     else
-        if selectedFinishJob then
-            contextTitle = 'Return truck to finish the job.'
-        elseif isTrailerDelivered and currentJob.destBossId == currBossPedId then
+        if isTrailerDelivered and currentJob.destBossId == currBossPedId then
             contextTitle = 'Get new trailer. Select from available jobs.'
             local title = 'Return truck and finish job.'
             local description = 'Go return the truck and come back to get paid.'
@@ -137,7 +132,7 @@ local function openJobsMenu(contracts, currBossPedId)
 
                 onSelect = function()
                     SetBlipsToFinishJob()
-                    selectedFinishJob = true
+                    FinishJobFromBoss()
                 end
             }
 

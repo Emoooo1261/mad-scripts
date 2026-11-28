@@ -1,4 +1,3 @@
-local configShared = require 'config.shared'
 local configServer = require 'config.server'
 local activeContracts = {}
 local isActiveContractCacheLoaded = false
@@ -25,6 +24,21 @@ local ADD_CONTRACT_TIMEOUT_S = 20 * 60  -- 20mins
 -- end
 -- truckSpawnInFrontOfTrailer()
 
+function GetActiveContractForCitizenId(citizenId)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-citizenId=', citizenId)
+
+    if not activeContracts then
+        error('No active contracts available!', 1)
+    end
+    if not activeContracts[citizenId] then
+        error(string.format('Couldn\'t find active contract for citizen id %d.', citizenId), 1)
+    end
+
+    lib.print.debug('[OUT]', func_name, '-activeContract=', activeContracts[citizenId])
+    return activeContracts[citizenId]
+end
+
 
 local function getDeliveryDestination(contract)
     local func_name = debug.getinfo(1, 'n').name
@@ -39,36 +53,6 @@ local function getDeliveryDestination(contract)
 
     lib.print.debug('[OUT]', func_name, '-deliveryDestination=', deliveryDestination)
     return deliveryDestination
-end
-
-local function getContractData(contractTitle)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-contractTitle=', contractTitle)
-
-    for _, bossData in ipairs(configShared.bossPeds) do
-        for _, contract in ipairs(bossData.contracts) do
-            if contract.title == contractTitle then
-                lib.print.debug('[OUT]', func_name, '-contractTitle=', contract.title)
-                return contract, bossData
-            end
-        end
-    end
-
-    lib.print.debug('[OUT]', func_name, '-contractTitle=', nil)
-end
-
-local function getBossDataById(bossId)
-    if type(bossId) ~= 'number' then
-        return nil
-    end
-
-    for _, bossData in ipairs(configShared.bossPeds) do
-        if bossData.id == bossId then
-            return bossData
-        end
-    end
-
-    return nil
 end
 
 local function expireActiveContract(citizenId, contractId)
@@ -170,12 +154,12 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         error('Invalid input parameters!', 1)
     end
 
-    local startBoss = getBossDataById(startBossId)
+    local startBoss = GetBossDataById(startBossId)
     if not startBoss then
         error(string.format('Invalid start boss ID %s', tostring(startBossId)), 1)
     end
 
-    local contract, contractBoss = getContractData(contractTitle)
+    local contract, contractBoss = GetContractData(contractTitle)
     if not contract then
         error(string.format('Couldn\'t find correct contract with title %s', contractTitle), 1)
     end
@@ -269,11 +253,11 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
     return true, destination, newContractId
 end)
 
-lib.callback.register('mad_truckingjob:server:completeJobContract', function(source, contractId, vehicleNetId, isTrailer)
+lib.callback.register('mad_truckingjob:server:completeJobContract', function(source, contractId, vehicleNetId, isTrailer, completeFromBoss)
     local func_name = 'mad_truckingjob:server:completeJobContract'
-    lib.print.debug('[IN]', func_name, '-source=', source, '-contractId=', contractId, '-vehicleNetId=', vehicleNetId, '-isTrailer=', isTrailer)
+    lib.print.debug('[IN]', func_name, '-source=', source, '-contractId=', contractId, '-vehicleNetId=', vehicleNetId, '-isTrailer=', isTrailer, '-completeFromBoss=', completeFromBoss)
 
-    if not source or not contractId or not vehicleNetId or type(isTrailer) ~= 'boolean' then
+    if not source or not contractId or not vehicleNetId or type(isTrailer) ~= 'boolean' or type(completeFromBoss) ~= 'boolean' then
         error('Invalid input parameters!', 1)
     end
 
@@ -283,15 +267,17 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
         error(string.format('Tried to complete contract %d for citizenId=%d that was not active!', contractId, citizenId))
     end
 
-    local vehicle = ValidateVehicleReturnForCitizen(
+    local vehicle, errorMsg = ValidateVehicleReturnForCitizen(
         source,
         citizenId,
         vehicleNetId,
         isTrailer,
-        activeContracts[citizenId].currDestination
-    )
+        activeContracts[citizenId].currDestination,
+        completeFromBoss)
 
-    local success = false
+    if errorMsg then
+        return errorMsg
+    end
 
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
     if isTrailer then
@@ -383,7 +369,7 @@ lib.callback.register('mad_truckingjob:server:getActiveJob', function(source)
         return nil
     end
 
-    local _, destinationBoss = getContractData(contract.contractTitle)
+    local _, destinationBoss = GetContractData(contract.contractTitle)
     if not destinationBoss then
         error(string.format('Could not find destination boss for contract %s', contract.contractTitle), 1)
     end
@@ -452,7 +438,7 @@ local function restoreActiveContractsFromCache()
             or not destination or not truckCoords
             or (contract.trailer_vec4 ~= nil and contract.trailer_vec4 ~= 'null' and not trailerCoords) then
             warn(string.format('Skipping restore for active contract %s: saved contract or vehicle data is invalid.', tostring(contract.id)))
-        elseif not getContractData(contractTitle) then
+        elseif not GetContractData(contractTitle) then
             warn(string.format('Skipping restore for contract %s: configured contract "%s" was not found.', contract.id, contractTitle))
         else
             local truck, trailer, restoreError = RestoreActiveJobVehiclesForCitizenId(

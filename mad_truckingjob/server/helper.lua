@@ -1,3 +1,5 @@
+local configShared = require 'config.shared'
+
 --- City docks to Paleto = ~10km
 --- If we want to pay $500 for that trip, the math would be:
 --- Pay for longest route (500) / (Longest path (10km) * Meters (1000)) or: 500 * 0.1 * 0.001
@@ -19,6 +21,36 @@ function CalculatePayReward(start, finish)
 
     lib.print.debug('[OUT]', func_name, '-reward=', reward)
     return reward
+end
+
+function GetContractData(contractTitle)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-contractTitle=', contractTitle)
+
+    for _, bossData in ipairs(configShared.bossPeds) do
+        for _, contract in ipairs(bossData.contracts) do
+            if contract.title == contractTitle then
+                lib.print.debug('[OUT]', func_name, '-contractTitle=', contract.title)
+                return contract, bossData
+            end
+        end
+    end
+
+    lib.print.debug('[OUT]', func_name, '-contractTitle=', nil)
+end
+
+function GetBossDataById(bossId)
+    if type(bossId) ~= 'number' then
+        return nil
+    end
+
+    for _, bossData in ipairs(configShared.bossPeds) do
+        if bossData.id == bossId then
+            return bossData
+        end
+    end
+
+    return nil
 end
 
 function GetCitizenIdFromSource(source)
@@ -63,7 +95,7 @@ function ValidateExpectedVehicleNetIdForCitizenId(vehNetId, citizenId, isTrailer
     lib.print.debug('[OUT]', func_name, '-expectedNetId=', expectedNetId)
 end
 
-function ValidateVehicleReturnForCitizen(source, citizenId, vehNetId, isTrailer, destination)
+function ValidateVehicleReturnForCitizen(source, citizenId, vehNetId, isTrailer, destination, completeFromBoss)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug(
         '[IN]', func_name,
@@ -99,12 +131,34 @@ function ValidateVehicleReturnForCitizen(source, citizenId, vehNetId, isTrailer,
     end
 
     local playerCoords = GetEntityCoords(playerPed)
-    if #(playerCoords - destination) > 15.0 then
-        error('Player is too far from the delivery destination!', 1)
-    end
+    local activeContract = GetActiveContractForCitizenId(citizenId)
+    if completeFromBoss then
+        local contractBoss = nil
+        local contractData = nil
+        contractData, contractBoss = GetContractData(activeContract.contractTitle)
+        if not contractBoss then
+            error(string.format('Couldn\'t find boss for contract %s!', activeContract.contractTitle), 1)
+        end
+        local contractBossVec3 = vec3(contractBoss.coords.x, contractBoss.coords.y, contractBoss.coords.z)
+        if #(playerCoords - contractBossVec3) > 15.0 then
+            warn('Player is too far from the Boss!')
+            return nil, string.format('Boss is too far!')
+        end
 
-    if #(playerCoords - GetEntityCoords(vehicle)) > 15.0 then
-        error('Player is too far from the job vehicle!', 1)
+        if #(playerCoords - GetEntityCoords(vehicle)) > 100.0 then
+            warn('Player is too far from the job vehicle!')
+            return nil, string.format('Job vehicle is too far!')
+        end
+    else
+        if #(playerCoords - destination) > 15.0 then
+            warn('Player is too far from the delivery destination!')
+            return nil, string.format('Delivery destination is too far!')
+        end
+
+        if #(playerCoords - GetEntityCoords(vehicle)) > 15.0 then
+            warn('Player is too far from the job vehicle!')
+            return nil, string.format('Job vehicle is too far!')
+        end
     end
 
     lib.print.debug('[OUT]', func_name, '-vehicle=', vehicle)

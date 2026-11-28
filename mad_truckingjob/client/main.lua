@@ -143,9 +143,13 @@ function StartNewDelivery(contractTitle, startBossId)
     return true
 end
 
-local function returnDeliveryVehicle(vehicle)
+local function returnDeliveryVehicle(vehicle, completeFromBoss)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle)
+    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle, '-completeFromBoss=', completeFromBoss)
+
+    if not vehicle or type(completeFromBoss) ~= 'boolean' then
+        return error('Invalid input parameters!')
+    end
 
     local isTrailer = false
     if contract.truck and contract.truck == vehicle then
@@ -156,26 +160,33 @@ local function returnDeliveryVehicle(vehicle)
         error('Invalid truck and trailer!', 1)
     end
 
-    if isInReturnDistance() then  -- extra check prolly not needed
-        exports.ox_target:removeLocalEntity(vehicle)
+    exports.ox_target:removeLocalEntity(vehicle)
 
-        local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
-        lib.callback.await('mad_truckingjob:server:completeJobContract', false, contract.id, vehicleNetId, isTrailer)
+    local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
+    local errorMsg = lib.callback.await('mad_truckingjob:server:completeJobContract', false, contract.id, vehicleNetId, isTrailer, completeFromBoss)
 
+    if errorMsg then
         lib.notify({
-            title = 'Vehicle returned!',
-            type = 'info'
-        })
+        title = errorMsg,
+        type = 'warning'})
 
-        if isTrailer then
-            RemoveTrailerBlip()
-            contract.trailer = nil
-            local destBossCords = GetBossCoords()
-            -- CreateDropOffBlip(destBossCords) -- TODO do we want an extra blip telling the player to go talk with the boss?
-            SetTrailerDelivered(true)
-        else
-            ClearJobContract()
-        end
+        lib.print.debug('[OUT]', func_name, '-')
+        return
+    end
+
+    lib.notify({
+        title = 'Vehicle returned!',
+        type = 'info'
+    })
+
+    if isTrailer then
+        RemoveTrailerBlip()
+        contract.trailer = nil
+        local destBossCords = GetBossCoords()
+        -- CreateDropOffBlip(destBossCords) -- TODO do we want an extra blip telling the player to go talk with the boss?
+        SetTrailerDelivered(true)
+    else
+        ClearJobContract()
     end
 
     lib.print.debug('[OUT]', func_name, '-')
@@ -235,7 +246,7 @@ local function registerTruckTarget(truckNetId)
                                 description = 'You have to return the trailer first.',
                                 type = 'error'})
                 else
-                    returnDeliveryVehicle(data.entity)
+                    returnDeliveryVehicle(data.entity, false)
                 end
             end
         }
@@ -266,13 +277,22 @@ local function registerTrailerTarget(trailerNetId)
                 return entity == trailer and contract.destination ~= nil and isInReturnDistance()  -- is this check too much?
             end,
             onSelect = function(data)
-                returnDeliveryVehicle(data.entity)
+                returnDeliveryVehicle(data.entity, false)
             end
         }
     })
 
     lib.print.debug('[OUT]', func_name, '-trailer=', trailer)
     return trailer
+end
+
+function FinishJobFromBoss()
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-')
+
+    returnDeliveryVehicle(contract.truck, true)
+
+    lib.print.debug('[OUT]', func_name, '-')
 end
 
 RegisterNetEvent('mad_truckingjob:client:registerVehicleTargets', function(truckNetId, trailerNetId)
