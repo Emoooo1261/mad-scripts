@@ -59,8 +59,8 @@ function AddContractToSQL(source, citizenId, contractTitle, startCoords, destCoo
 
     local contractId = MySQL.insert.await([[
         INSERT INTO mad_truckingjob_contracts
-            (citizenid, char_name, contract_title, start_coords, dest_coords, truck_vec4, trailer_vec4, status, reward, seconds_to_expire)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (citizenid, char_name, contract_title, start_coords, dest_coords, truck_vec4, trailer_vec4, status, reward, current_delivery_reward, seconds_to_expire)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ]], {
         citizenId,
         charName,
@@ -70,6 +70,7 @@ function AddContractToSQL(source, citizenId, contractTitle, startCoords, destCoo
         serializeCoords(truckCoords),
         serializeCoords(trailerCoords),
         status,
+        reward,
         reward,
         secondsToExpire
     })
@@ -82,7 +83,7 @@ function AddContractToSQL(source, citizenId, contractTitle, startCoords, destCoo
     return contractId
 end
 
-local function setExistingContractStatusInSQL(citizenId, contractId, status)
+local function setExistingContractStatusInSQL(citizenId, contractId, status, reward)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-citizenId=', citizenId, '-contractId=', contractId, '-status', status)
 
@@ -90,16 +91,23 @@ local function setExistingContractStatusInSQL(citizenId, contractId, status)
         error('Invalid input parameters!', 1)
     end
 
-    local updatedRows
-    updatedRows = MySQL.update.await([[
+    local query = [[
         UPDATE mad_truckingjob_contracts
         SET status = ?, closed_at = CURRENT_TIMESTAMP
         WHERE id = ? AND citizenid = ?
-    ]], {
-        status,
-        contractId,
-        citizenId
-    })
+    ]]
+    local parameters = {status, contractId, citizenId}
+
+    if reward ~= nil then
+        query = [[
+            UPDATE mad_truckingjob_contracts
+            SET status = ?, reward = ?, closed_at = CURRENT_TIMESTAMP
+            WHERE id = ? AND citizenid = ?
+        ]]
+        parameters = {status, reward, contractId, citizenId}
+    end
+
+    local updatedRows = MySQL.update.await(query, parameters)
 
     if updatedRows ~= 1 then
         error(string.format('Failed to set contract %s to %s for player %s', contractId, status, citizenId), 1)
@@ -109,21 +117,21 @@ local function setExistingContractStatusInSQL(citizenId, contractId, status)
     return true
 end
 
-function SetExistingContractToCompletedInSQL(citizenId, contractId, secondsToExpire)
+function SetExistingContractToCompletedInSQL(citizenId, contractId, secondsToExpire, reward)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-citizenId=', citizenId, '-contractId', contractId)
 
-    local result = setExistingContractStatusInSQL(citizenId, contractId, 'completed')
+    local result = setExistingContractStatusInSQL(citizenId, contractId, 'completed', reward)
 
     lib.print.debug('[OUT]', func_name, '-result=', result)
     return result
 end
 
-function SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire)
+function SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire, reward)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-citizenId=', citizenId, '-contractId', contractId)
 
-    local result = setExistingContractStatusInSQL(citizenId, contractId, 'cancelled')
+    local result = setExistingContractStatusInSQL(citizenId, contractId, 'cancelled', reward)
 
     lib.print.debug('[OUT]', func_name, '-result=', result)
     return result
@@ -143,7 +151,7 @@ function GetActiveContractsFromSQL()
     return contracts
 end
 
-function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, currTruckCoords, currTrailerCoords, reward, secondsToExpire)
+function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, currTruckCoords, currTrailerCoords, reward, secondsToExpire, currentDeliveryReward)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug(
         '[IN]', func_name,
@@ -153,8 +161,13 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
         '-currTruckCoords=', currTruckCoords,
         '-currTrailerCoords=', currTrailerCoords,
         '-reward=', reward,
+        '-currentDeliveryReward=', currentDeliveryReward,
         '-secondsToExpire=', secondsToExpire
     )
+
+    if currentDeliveryReward == nil then
+        error('Current delivery reward is required when updating an active contract!', 1)
+    end
 
     local updateQuery
     local parameters
@@ -167,6 +180,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
                 truck_vec4 = ?,
                 trailer_vec4 = ?,
                 reward = ?,
+                current_delivery_reward = ?,
                 seconds_to_expire = ?
             WHERE id = ? AND status = 'active'
         ]]
@@ -176,6 +190,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
             serializeCoords(currTruckCoords),
             serializeCoords(currTrailerCoords),
             reward,
+            currentDeliveryReward,
             secondsToExpire,
             contractId
         }
@@ -187,6 +202,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
                 truck_vec4 = ?,
                 trailer_vec4 = NULL,
                 reward = ?,
+                current_delivery_reward = ?,
                 seconds_to_expire = ?
             WHERE id = ? AND status = 'active'
         ]]
@@ -195,6 +211,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
             serializeCoords(destCoords),
             serializeCoords(currTruckCoords),
             reward,
+            currentDeliveryReward,
             secondsToExpire,
             contractId
         }

@@ -56,6 +56,33 @@ local function getDeliveryDestination(contract)
     return deliveryDestination
 end
 
+local function payPlayerForJob(citizenId, contractId, paymentReason, rewardOverride)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-citizenId=', citizenId, '-contractId=', contractId)
+
+    local reward = rewardOverride
+    if reward == nil then
+        reward = activeContracts[citizenId].reward
+    end
+    if not reward or reward <= 0 then
+        error(string.format('Invalid reward for contract %s', contractId), 1)
+    end
+
+    local paid = exports.qbx_core:AddMoney(
+        citizenId,
+        'bank',
+        reward,
+        paymentReason or 'trucking-job-completed'
+    )
+    if not paid then
+        error(string.format('Failed to pay player %s for contract %s', citizenId, contractId), 1)
+    end
+
+    lib.print.debug('Payout', reward, 'paid to citizenId=', citizenId)
+    lib.print.debug('[OUT]', func_name, '-reward=', reward)
+    return reward
+end
+
 local function expireActiveContract(citizenId, contractId)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-citizenId', citizenId, '-contractId=', contractId)
@@ -65,7 +92,9 @@ local function expireActiveContract(citizenId, contractId)
     end
 
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
-    SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire)
+    local expirationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+    SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire, expirationReward)
+    payPlayerForJob(citizenId, contractId, 'trucking-job-expired', expirationReward)
 
     -- Need to update source because player might have reconnected and not have the original server id.
     -- Or player can be offline.
@@ -120,28 +149,9 @@ local function startExpirationThread()
     lib.print.debug('[OUT]', func_name, '-')
 end
 
-local function payPlayerForJob(source, citizenId, contractId)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-source=', source, '-citizenId=', citizenId, '-contractId=', contractId)
-
-    local reward = activeContracts[citizenId].reward
-    if not reward or reward <= 0 then
-        error(string.format('Invalid reward for contract %s', contractId), 1)
-    end
-
-    local player = exports.qbx_core:GetPlayer(source)
-    if not player then
-        error('Player is no longer connected to the server!', 1)
-    end
-
-    local paid = player.Functions.AddMoney('bank', reward, 'trucking-job-completed')
-    if not paid then
-        error(string.format('Failed to pay player %s for contract %s', citizenId, contractId), 1)
-    end
-
-    lib.print.debug('Payout', reward, 'paid to citizenId=', citizenId)
-    lib.print.debug('[OUT]', func_name, '-reward=', reward)
-    return reward
+local function isVehicleBroken(vehicle)
+    return GetVehicleEngineHealth(vehicle) < 300.0
+        or GetVehicleBodyHealth(vehicle) < 300.0
 end
 
 
@@ -233,6 +243,7 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                       contractTitle = contractTitle,
                                       currDestination = destination,
                                       reward = reward,
+                                      currentDeliveryReward = reward,
                                       expiresAt = (os.time() + START_CONTRACT_TIMEOUT_S)}
         SetActiveJobVehiclesForCitizenId(citizenId, truck, trailer, newContractId)
         startExpirationThread()
@@ -240,6 +251,7 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         activeContracts[citizenId].contractTitle = contractTitle
         activeContracts[citizenId].currDestination = destination
         activeContracts[citizenId].reward = activeContracts[citizenId].reward + reward
+        activeContracts[citizenId].currentDeliveryReward = reward
         activeContracts[citizenId].expiresAt = activeContracts[citizenId].expiresAt + ADD_CONTRACT_TIMEOUT_S  -- add X minutes to expiration timer
         SetActiveJobVehiclesForCitizenId(citizenId, truck, trailer, activeContracts[citizenId].id)
         local currTruckCoords, currTrailerCoords = GetActiveVehiclesCoordsForCitizenId(citizenId)
@@ -251,7 +263,8 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                     currTruckCoords,
                                     currTrailerCoords,
                                     activeContracts[citizenId].reward,
-                                    secondsToExpire)
+                                    secondsToExpire,
+                                    activeContracts[citizenId].currentDeliveryReward)
     end
 
     lib.print.debug('[OUT]', func_name, '-successRegisteringVehicle=', true, '-destination=', destination, '-newContractId=', newContractId)
@@ -286,6 +299,18 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
 
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
     if isTrailer then
+        local currentDeliveryReward = activeContracts[citizenId].currentDeliveryReward
+        if currentDeliveryReward == nil then
+            error(string.format('Current delivery reward is missing for contract %s', contractId), 1)
+        end
+
+        -- If trailer is broken the reward for the current delivery is halved
+        if isVehicleBroken(vehicle) then
+            local discountedDeliveryReward = math.floor(currentDeliveryReward * 0.5)
+            activeContracts[citizenId].reward = activeContracts[citizenId].reward - currentDeliveryReward + discountedDeliveryReward
+        end
+        activeContracts[citizenId].currentDeliveryReward = 0
+
         SetActiveJobVehiclesForCitizenId(citizenId, nil, nil, contractId)
         local currTruckCoords, currTrailerCoords = GetActiveVehiclesCoordsForCitizenId(citizenId)
         UpdateExistingContractInSQL(contractId,
@@ -294,10 +319,20 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
                                     currTruckCoords,
                                     currTrailerCoords,
                                     activeContracts[citizenId].reward,
-                                    secondsToExpire)
+                                    secondsToExpire,
+                                    activeContracts[citizenId].currentDeliveryReward)
     else
-        SetExistingContractToCompletedInSQL(citizenId, contractId, secondsToExpire)
-        payPlayerForJob(source, citizenId, contractId)
+        -- If truck is broken the reward for the whole job is halved
+        if isVehicleBroken(vehicle) then
+            activeContracts[citizenId].reward = math.floor(activeContracts[citizenId].reward * 0.5)
+        end
+        SetExistingContractToCompletedInSQL(
+            citizenId,
+            contractId,
+            secondsToExpire,
+            activeContracts[citizenId].reward
+        )
+        payPlayerForJob(citizenId, contractId)
 
         activeContracts[citizenId] = nil
     end
@@ -327,7 +362,9 @@ lib.callback.register('mad_truckingjob:server:cancelJobContract', function(sourc
     end
 
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
-    SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire)
+    local cancellationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+    SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire, cancellationReward)
+    payPlayerForJob(citizenId, contractId, 'trucking-job-cancelled', cancellationReward)
 
     local vehicles = GetActiveJobVehiclesForCitizenId(citizenId)
     if vehicles then
@@ -461,6 +498,7 @@ local function restoreActiveContractsFromCache()
                     contractTitle = contractTitle,
                     currDestination = vec3(destination.x, destination.y, destination.z),
                     reward = reward,
+                    currentDeliveryReward = tonumber(contract.current_delivery_reward) or 0,
                     expiresAt = os.time() + secondsToExpire
                 }
                 restoredCount = restoredCount + 1
@@ -506,7 +544,8 @@ AddEventHandler('onResourceStop', function(resource)
             currTruckCoords,
             currTrailerCoords,
             contract.reward,
-            secondsToExpire
+            secondsToExpire,
+            contract.currentDeliveryReward
         )
         updatedContracts = updatedContracts + 1
     end
