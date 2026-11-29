@@ -40,17 +40,23 @@ function GetContractData(contractTitle)
 end
 
 function GetBossDataById(bossId)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-source=', source)
+
+    local resBossData = nil
     if type(bossId) ~= 'number' then
         return nil
     end
 
     for _, bossData in ipairs(configShared.bossPeds) do
         if bossData.id == bossId then
-            return bossData
+            resBossData = bossData
+            break
         end
     end
 
-    return nil
+    lib.print.debug('[OUT]', func_name, '-resBossData=', resBossData)
+    return resBossData
 end
 
 function GetCitizenIdFromSource(source)

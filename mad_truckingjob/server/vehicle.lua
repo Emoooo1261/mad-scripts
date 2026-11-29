@@ -110,6 +110,8 @@ local function restoreVehicleAtCoords(model, vehicleType, coords, citizenId, con
     end
 
     SetEntityOrphanMode(vehicle, 2)
+
+    lib.print.debug('[OUT]', func_name, '-vehicle=', vehicle)
     return vehicle, true
 end
 
@@ -181,6 +183,9 @@ local trailerLateralOffsets = {-1.5, 0.0, 1.5}
 --- If vehicle is 'trailer' type then a check is done for multiple points,
 --- roughly covering a trailer in a 2D (rectangle) shape
 local function isVehicleInsideSpawnZone(vehicle, spawnAreaZone)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle, '-spawnAreaZone=', spawnAreaZone)
+
     local vehicleCoords = GetEntityCoords(vehicle)
     if spawnAreaZone:contains(vehicleCoords) then
         return true
@@ -209,24 +214,31 @@ local function isVehicleInsideSpawnZone(vehicle, spawnAreaZone)
                 )
 
                 if spawnAreaZone:contains(sampleCoords) then
+                    lib.print.debug('[OUT]', func_name, '-result=', true)
                     return true
                 end
             end
         end
     end
 
+    lib.print.debug('[OUT]', func_name, '-result=', false)
     return false
 end
 
 local function isSpawnAreaOccupied(spawnCoords, vehicles)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-spawnCoords=', spawnCoords, '-vehicles=', vehicles)
+
     local spawnAreaZone = createSpawnAreaZone(spawnCoords)
 
     for _, vehicle in ipairs(vehicles) do
         if DoesEntityExist(vehicle) and isVehicleInsideSpawnZone(vehicle, spawnAreaZone) then
+            lib.print.debug('[OUT]', func_name, '-result=', true)
             return true
         end
     end
 
+    lib.print.debug('[OUT]', func_name, '-result=', false)
     return false
 end
 
@@ -251,6 +263,9 @@ local function detSpawnCoords(coordsList)
 end
 
 local function detSpawnCoordsPair(truckCoordsList, trailerCoordsList)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-truckCoordsList=', truckCoordsList, '-trailerCoordsList=', trailerCoordsList)
+
     if #truckCoordsList ~= #trailerCoordsList then
         error('Truck and trailer spawn coordinate lists must have matching lengths!', 1)
     end
@@ -260,11 +275,13 @@ local function detSpawnCoordsPair(truckCoordsList, trailerCoordsList)
     for spawnIndex, truckCoords in ipairs(truckCoordsList) do
         local trailerCoords = trailerCoordsList[spawnIndex]
         if not isSpawnAreaOccupied(truckCoords, vehicles)
-            and not isSpawnAreaOccupied(trailerCoords, vehicles) then
+                and not isSpawnAreaOccupied(trailerCoords, vehicles) then
+            lib.print.debug('[OUT]', func_name, '-truckCoords=', truckCoords, '-trailerCoords=', trailerCoords, '-spawnIndex=', spawnIndex)
             return truckCoords, trailerCoords, spawnIndex
         end
     end
 
+    lib.print.debug('[OUT]', func_name, '-result=', nil)
     return nil, nil, nil
 end
 
@@ -295,6 +312,9 @@ function RegisterVehiclesForClient(source, citizenId, truck, trailer)
 end
 
 local function createVehicleAtSpawnCoords(model, vehicleType, spawnCoords)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-model=', model, '-vehicleType=', vehicleType, '-spawnCoords=', spawnCoords)
+
     local vehicle = CreateVehicleServerSetter(
         joaat(model),
         vehicleType,
@@ -309,6 +329,8 @@ local function createVehicleAtSpawnCoords(model, vehicleType, spawnCoords)
     end
 
     SetEntityOrphanMode(vehicle, 2)
+
+    lib.print.debug('[OUT]', func_name, '-vehicle=', vehicle)
     return vehicle
 end
 

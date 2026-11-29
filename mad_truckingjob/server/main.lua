@@ -150,8 +150,14 @@ local function startExpirationThread()
 end
 
 local function isVehicleBroken(vehicle)
-    return GetVehicleEngineHealth(vehicle) < 300.0
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle)
+
+    local isBroken = GetVehicleEngineHealth(vehicle) < 300.0
         or GetVehicleBodyHealth(vehicle) < 300.0
+
+    lib.print.debug('[OUT]', func_name, '-isBroken=', isBroken)
+    return isBroken
 end
 
 
