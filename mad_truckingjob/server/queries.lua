@@ -59,8 +59,8 @@ function AddContractToSQL(source, citizenId, contractTitle, startCoords, destCoo
 
     local contractId = MySQL.insert.await([[
         INSERT INTO mad_truckingjob_contracts
-            (citizenid, char_name, contract_title, start_coords, dest_coords, truck_vec4, trailer_vec4, status, reward, current_delivery_reward, seconds_to_expire)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (citizenid, char_name, contract_title, start_coords, dest_coords, truck_vec4, trailer_vec4, status, reward, current_delivery_reward, delivery_count, seconds_to_expire)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ]], {
         citizenId,
         charName,
@@ -72,6 +72,7 @@ function AddContractToSQL(source, citizenId, contractTitle, startCoords, destCoo
         status,
         reward,
         reward,
+        0,
         secondsToExpire
     })
 
@@ -151,7 +152,7 @@ function GetActiveContractsFromSQL()
     return contracts
 end
 
-function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, currTruckCoords, currTrailerCoords, reward, secondsToExpire, currentDeliveryReward)
+function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, currTruckCoords, currTrailerCoords, reward, secondsToExpire, currentDeliveryReward, deliveriesDone)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug(
         '[IN]', func_name,
@@ -162,11 +163,12 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
         '-currTrailerCoords=', currTrailerCoords,
         '-reward=', reward,
         '-currentDeliveryReward=', currentDeliveryReward,
+        '-deliveriesDone=', deliveriesDone,
         '-secondsToExpire=', secondsToExpire
     )
 
-    if currentDeliveryReward == nil then
-        error('Current delivery reward is required when updating an active contract!', 1)
+    if currentDeliveryReward == nil or deliveriesDone == nil then
+        error('Current delivery reward and delivery count are required when updating an active contract!', 1)
     end
 
     local updateQuery
@@ -181,6 +183,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
                 trailer_vec4 = ?,
                 reward = ?,
                 current_delivery_reward = ?,
+                delivery_count = ?,
                 seconds_to_expire = ?
             WHERE id = ? AND status = 'active'
         ]]
@@ -191,6 +194,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
             serializeCoords(currTrailerCoords),
             reward,
             currentDeliveryReward,
+            deliveriesDone,
             secondsToExpire,
             contractId
         }
@@ -203,6 +207,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
                 trailer_vec4 = NULL,
                 reward = ?,
                 current_delivery_reward = ?,
+                delivery_count = ?,
                 seconds_to_expire = ?
             WHERE id = ? AND status = 'active'
         ]]
@@ -212,6 +217,7 @@ function UpdateExistingContractInSQL(contractId, contractTitle, destCoords, curr
             serializeCoords(currTruckCoords),
             reward,
             currentDeliveryReward,
+            deliveriesDone,
             secondsToExpire,
             contractId
         }

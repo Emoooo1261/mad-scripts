@@ -4,6 +4,7 @@ local isActiveContractCacheLoaded = false
 local isExpirationThreadRunning = false
 local START_CONTRACT_TIMEOUT_S = 45 * 60  -- 45mins
 local ADD_CONTRACT_TIMEOUT_S = 20 * 60  -- 20mins
+local DELIVERY_REWARD_BONUS_RATE = 0.05
 
 -- -- Use this function to get spawn coordinates for a truck based on trailer vec4
 -- local function truckSpawnInFrontOfTrailer()
@@ -250,6 +251,7 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                       currDestination = destination,
                                       reward = reward,
                                       currentDeliveryReward = reward,
+                                      deliveriesDone = 0,
                                       expiresAt = (os.time() + START_CONTRACT_TIMEOUT_S)}
         SetActiveJobVehiclesForCitizenId(citizenId, truck, trailer, newContractId)
         startExpirationThread()
@@ -270,7 +272,8 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                     currTrailerCoords,
                                     activeContracts[citizenId].reward,
                                     secondsToExpire,
-                                    activeContracts[citizenId].currentDeliveryReward)
+                                    activeContracts[citizenId].currentDeliveryReward,
+                                    activeContracts[citizenId].deliveriesDone)
     end
 
     lib.print.debug('[OUT]', func_name, '-successRegisteringVehicle=', true, '-destination=', destination, '-newContractId=', newContractId)
@@ -315,6 +318,7 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
             local discountedDeliveryReward = math.floor(currentDeliveryReward * 0.5)
             activeContracts[citizenId].reward = activeContracts[citizenId].reward - currentDeliveryReward + discountedDeliveryReward
         end
+        activeContracts[citizenId].deliveriesDone = activeContracts[citizenId].deliveriesDone + 1
         activeContracts[citizenId].currentDeliveryReward = 0
 
         SetActiveJobVehiclesForCitizenId(citizenId, nil, nil, contractId)
@@ -326,19 +330,23 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
                                     currTrailerCoords,
                                     activeContracts[citizenId].reward,
                                     secondsToExpire,
-                                    activeContracts[citizenId].currentDeliveryReward)
+                                    activeContracts[citizenId].currentDeliveryReward,
+                                    activeContracts[citizenId].deliveriesDone)
     else
         -- If truck is broken the reward for the whole job is halved
         if isVehicleBroken(vehicle) then
             activeContracts[citizenId].reward = math.floor(activeContracts[citizenId].reward * 0.5)
         end
+        local finalReward = math.floor(
+            activeContracts[citizenId].reward * (1 + DELIVERY_REWARD_BONUS_RATE * activeContracts[citizenId].deliveriesDone)
+        )
         SetExistingContractToCompletedInSQL(
             citizenId,
             contractId,
             secondsToExpire,
-            activeContracts[citizenId].reward
+            finalReward
         )
-        payPlayerForJob(citizenId, contractId)
+        payPlayerForJob(citizenId, contractId, nil, finalReward)
 
         activeContracts[citizenId] = nil
     end
@@ -505,6 +513,7 @@ local function restoreActiveContractsFromCache()
                     currDestination = vec3(destination.x, destination.y, destination.z),
                     reward = reward,
                     currentDeliveryReward = tonumber(contract.current_delivery_reward) or 0,
+                    deliveriesDone = tonumber(contract.delivery_count) or 0,
                     expiresAt = os.time() + secondsToExpire
                 }
                 restoredCount = restoredCount + 1
@@ -551,7 +560,8 @@ AddEventHandler('onResourceStop', function(resource)
             currTrailerCoords,
             contract.reward,
             secondsToExpire,
-            contract.currentDeliveryReward
+            contract.currentDeliveryReward,
+            contract.deliveriesDone
         )
         updatedContracts = updatedContracts + 1
     end
