@@ -59,6 +59,23 @@ function GetBossDataById(bossId)
     return resBossData
 end
 
+function IsPlayerNearAnyBoss(source)
+    local playerPed = GetPlayerPed(source)
+    if not DoesEntityExist(playerPed) then
+        return false, 'Could not verify your location. Please try again.'
+    end
+
+    local playerCoords = GetEntityCoords(playerPed)
+    for _, bossData in ipairs(configShared.bossPeds) do
+        local bossCoords = vec3(bossData.coords.x, bossData.coords.y, bossData.coords.z)
+        if #(playerCoords - bossCoords) <= bossData.targetDistance then
+            return true
+        end
+    end
+
+    return false, 'You must be near a trucking boss to cancel your job.'
+end
+
 function GetCitizenIdFromSource(source)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-source=', source)
@@ -114,6 +131,10 @@ function ValidateVehicleReturnForCitizen(source, citizenId, vehNetId, isTrailer,
 
     if type(vehNetId) ~= 'number' or vehNetId <= 0 or type(isTrailer) ~= 'boolean' then
         error('Invalid vehicle return parameters!', 1)
+    end
+    if isTrailer and completeFromBoss then
+        warn('Trailer return attempted through the boss return path!')
+        return nil, 'Return the trailer at its delivery destination.'
     end
     if not destination then
         error('Active contract has no delivery destination!', 1)

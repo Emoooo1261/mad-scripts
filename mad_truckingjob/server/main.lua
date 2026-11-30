@@ -93,9 +93,19 @@ local function expireActiveContract(citizenId, contractId)
     end
 
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
-    local expirationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+    local expirationReward = 0
+    if activeContracts[citizenId].deliveriesDone > 0 then
+        expirationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+        if expirationReward > 0 then
+            payPlayerForJob(citizenId, contractId, 'trucking-job-expired', expirationReward)
+
+            -- In case changing the status below fails, this removes the contract so it is not kept in the expiration loop.
+            activeContracts[citizenId] = nil
+        end
+    end
+
     SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire, expirationReward)
-    payPlayerForJob(citizenId, contractId, 'trucking-job-expired', expirationReward)
+    activeContracts[citizenId] = nil
 
     -- Need to update source because player might have reconnected and not have the original server id.
     -- Or player can be offline.
@@ -112,8 +122,6 @@ local function expireActiveContract(citizenId, contractId)
             DespawnVehicle(playerSource, citizenId, vehicleEntity, false, contractId)
         end
     end
-
-    activeContracts[citizenId] = nil
 
     lib.print.debug('[OUT]', func_name, '-')
 end
@@ -136,7 +144,18 @@ local function startExpirationThread()
 
             for citizenId, contract in pairs(activeContracts) do
                 if now >= contract.expiresAt then
-                    expireActiveContract(citizenId, contract.id)
+                    local succeeded, err = xpcall(function()
+                        expireActiveContract(citizenId, contract.id)
+                    end, debug.traceback)
+
+                    if not succeeded then
+                        warn(string.format(
+                            'Failed to expire contract %s for citizen %s: %s',
+                            tostring(contract.id),
+                            citizenId,
+                            tostring(err)
+                        ))
+                    end
                 end
             end
 
@@ -168,13 +187,25 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
     local func_name = 'mad_truckingjob:server:startNewDelivery'
     lib.print.debug('[IN]', func_name, '-source=', source, '-contractId=', contractId, '-contractTitle=', contractTitle, '-isFirstDelivery=', isFirstDelivery)
 
-    if not source or isFirstDelivery == nil then
+    if not source or type(isFirstDelivery) ~= 'boolean' then
         error('Invalid input parameters!', 1)
     end
 
     local startBoss = GetBossDataById(startBossId)
     if not startBoss then
         error(string.format('Invalid start boss ID %s', tostring(startBossId)), 1)
+    end
+
+    local playerPed = GetPlayerPed(source)
+    if not DoesEntityExist(playerPed) then
+        warn(string.format('%s - Could not verify player proximity to start boss.', func_name))
+        return false, nil, nil, 'Could not verify your location. Please try again.'
+    end
+
+    local startBossCoords = vec3(startBoss.coords.x, startBoss.coords.y, startBoss.coords.z)
+    if #(GetEntityCoords(playerPed) - startBossCoords) > startBoss.targetDistance then
+        warn(string.format('%s - Player is too far from start boss %s.', func_name, startBossId))
+        return false, nil, nil, 'You must be near the selected trucking boss to start a delivery.'
     end
 
     local contract, contractBoss = GetContractData(contractTitle)
@@ -197,6 +228,15 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         end
         if not activeContracts[citizenId] or activeContracts[citizenId].id ~= contractId then
             error(string.format('Player with citizenId= %s doesn\'t have an active delivery job!', citizenId), 1)
+        end
+
+        local activeVehicles = GetActiveJobVehiclesForCitizenId(citizenId)
+        if activeContracts[citizenId].currentDeliveryReward ~= 0
+            or (activeVehicles and activeVehicles.trailer) then
+            return false, nil, nil, 'Return your current trailer before starting another delivery.'
+        end
+        if not activeVehicles or not activeVehicles.truck or not DoesEntityExist(activeVehicles.truck) then
+            return false, nil, nil, 'Your job truck is unavailable.'
         end
     end
 
@@ -340,13 +380,13 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
         local finalReward = math.floor(
             activeContracts[citizenId].reward * (1 + DELIVERY_REWARD_BONUS_RATE * activeContracts[citizenId].deliveriesDone)
         )
+        payPlayerForJob(citizenId, contractId, nil, finalReward)
         SetExistingContractToCompletedInSQL(
             citizenId,
             contractId,
             secondsToExpire,
             finalReward
         )
-        payPlayerForJob(citizenId, contractId, nil, finalReward)
 
         activeContracts[citizenId] = nil
     end
@@ -375,10 +415,20 @@ lib.callback.register('mad_truckingjob:server:cancelJobContract', function(sourc
         error(string.format('No active contract %s for citizen id %s', contractId, citizenId))
     end
 
+    local isNearBoss, locationError = IsPlayerNearAnyBoss(source)
+    if not isNearBoss then
+        return false, locationError
+    end
+
     local secondsToExpire = math.max(0, activeContracts[citizenId].expiresAt - os.time())
-    local cancellationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+    local cancellationReward = 0
+    if activeContracts[citizenId].deliveriesDone > 0 then
+        cancellationReward = math.floor(activeContracts[citizenId].reward * 0.5)
+        if cancellationReward > 0 then
+            payPlayerForJob(citizenId, contractId, 'trucking-job-cancelled', cancellationReward)
+        end
+    end
     SetExistingContractToCancelledInSQL(citizenId, contractId, secondsToExpire, cancellationReward)
-    payPlayerForJob(citizenId, contractId, 'trucking-job-cancelled', cancellationReward)
 
     local vehicles = GetActiveJobVehiclesForCitizenId(citizenId)
     if vehicles then

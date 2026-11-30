@@ -159,7 +159,11 @@ local function openJobsMenu(contracts, currBossPedId)
         contextTitle = 'You have an active trucking job.'
             options[#options + 1] = {
                 title = 'Cancel active job',
-                description = string.format('Current job: %s.\nCancel this job and return the provided vehicles.\nYou will not get paid if you cancel the job!', currentJob.contract),
+                description = string.format(
+                    'Current job: %s.\n'
+                        .. 'Cancel this job and return the provided vehicles.\n'
+                        .. 'You will receive only half of the total accumulated reward for the job.',
+                    currentJob.contract),
                 icon = 'xmark',
 
                 onSelect = function()

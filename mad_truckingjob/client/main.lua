@@ -21,14 +21,14 @@ function StartJob(contractTitle, startBossId)
     lib.print.debug('[IN]', func_name, '-contractTitle=', contractTitle)
 
     local isFirstDelivery = true
-    local successSpawningVehicles, destination, contractId = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, nil, contractTitle, startBossId, isFirstDelivery)
+    local successSpawningVehicles, destination, contractId, errorMessage = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, nil, contractTitle, startBossId, isFirstDelivery)
 
     if successSpawningVehicles == nil then
         error("Server returned invalid parameters when trying to create a job contract!", 1)
     elseif successSpawningVehicles == false then
         lib.notify({
             title = 'Trucking job',
-            description = 'Couldn\'t spawn job vehicle. Is spawn area occupied?',
+            description = errorMessage or 'Couldn\'t spawn job vehicle. Is spawn area occupied?',
             type = 'error'
         })
         warn(string.format('%s - Couldn\'t spawn job vehicle. Maybe spawn area is occupied.', func_name))
@@ -84,13 +84,14 @@ function CancelJobContract()
         error('Contract ID not found!', 1)
     end
 
-    local cancelled = lib.callback.await('mad_truckingjob:server:cancelJobContract', false, contract.id)
+    local cancelled, errorMessage = lib.callback.await('mad_truckingjob:server:cancelJobContract', false, contract.id)
     if not cancelled then
         lib.notify({
             title = 'Trucking job',
-            description = 'Could not cancel the active job.',
+            description = errorMessage or 'Could not cancel the active job.',
             type = 'error'
         })
+        return false
     end
 
     if contract.truck and DoesEntityExist(contract.truck) then
@@ -101,11 +102,6 @@ function CancelJobContract()
     end
 
     ClearJobContract()
-
-    -- Clean up anyway before throwing an error
-    if not cancelled then
-        error('Server was unable to cancel active job!', 1)
-    end
 
     lib.notify({
         title = 'Trucking job',
@@ -122,14 +118,14 @@ function StartNewDelivery(contractTitle, startBossId)
     lib.print.debug('[IN]', func_name, '-')
 
     local isFirstDelivery = false
-    local successSpawningVehicle, destination = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, contract.id, contractTitle, startBossId, isFirstDelivery)
+    local successSpawningVehicle, destination, _, errorMessage = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, contract.id, contractTitle, startBossId, isFirstDelivery)
 
     if successSpawningVehicle == nil then
         error("Server returned invalid parameters when trying to create a job contract!", 1)
     elseif successSpawningVehicle == false then
         lib.notify({
             title = 'Trucking job',
-            description = 'Couldn\'t spawn job vehicle. Is spawn area occupied?',
+            description = errorMessage or 'Couldn\'t spawn job vehicle. Is spawn area occupied?',
             type = 'error'
         })
         warn(string.format('%s - Couldn\'t spawn job vehicle. Maybe spawn area is occupied.', func_name))
@@ -160,19 +156,20 @@ local function returnDeliveryVehicle(vehicle, completeFromBoss)
         error('Invalid truck and trailer!', 1)
     end
 
-    exports.ox_target:removeLocalEntity(vehicle)
-
     local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
     local errorMsg = lib.callback.await('mad_truckingjob:server:completeJobContract', false, contract.id, vehicleNetId, isTrailer, completeFromBoss)
 
     if errorMsg then
         lib.notify({
-        title = errorMsg,
-        type = 'warning'})
+            title = errorMsg,
+            type = 'warning'
+        })
 
         lib.print.debug('[OUT]', func_name, '-')
         return
     end
+
+    exports.ox_target:removeLocalEntity(vehicle)
 
     lib.notify({
         title = 'Vehicle returned!',
