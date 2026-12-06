@@ -14,7 +14,8 @@ client_scripts {
 	'@qbx_core/modules/playerdata.lua',
 	'client/main.lua',
 	'client/boss.lua',
-	'client/blip.lua'
+	'client/blip.lua',
+	'client/vehicle.lua'
 }
 
 server_scripts {

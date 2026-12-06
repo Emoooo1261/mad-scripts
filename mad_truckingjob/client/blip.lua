@@ -73,7 +73,7 @@ local function startVehicleBlipThread()
 
     CreateThread(function()
         while truckBlip or trailerBlip do
-            local contract = GetContract()
+            local jobVehicles = GetJobVehicles()
 
             if truckBlip then
                 local truck
@@ -82,7 +82,7 @@ local function startVehicleBlipThread()
                         truckBlip,
                         truckBlipEntity,
                         truckBlipCoords,
-                        contract.truckNetId,
+                        jobVehicles.truckNetId,
                         477,
                         'Job Truck'
                     )
@@ -97,7 +97,7 @@ local function startVehicleBlipThread()
                         trailerBlip,
                         trailerBlipEntity,
                         trailerBlipCoords,
-                        contract.trailerNetId,
+                        jobVehicles.trailerNetId,
                         479,
                         'Job Trailer'
                     )
@@ -161,15 +161,15 @@ function CreateBossBlip(coords)
     lib.print.debug('[OUT]', func_name, '-')
 end
 
-function CreateTruckBlip(truck)
+function CreateTruckBlip(truck, coords)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-truck=', truck)
+    lib.print.debug('[IN]', func_name, '-truck=', truck, '-coords=', coords)
 
     if truckBlip then
         RemoveBlip(truckBlip)
     end
 
-    truckBlipCoords = GetEntityCoords(truck)
+    truckBlipCoords = coords or GetEntityCoords(truck)
     truckBlipEntity = truck
     truckBlip = createVehicleBlip(truck, truckBlipCoords, 477, 'Job Truck')
 
@@ -178,15 +178,15 @@ function CreateTruckBlip(truck)
     lib.print.debug('[OUT]', func_name, '-blip=', truckBlip)
 end
 
-function CreateTrailerBlip(trailer)
+function CreateTrailerBlip(trailer, coords)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-trailer=', trailer)
+    lib.print.debug('[IN]', func_name, '-trailer=', trailer, '-coords=', coords)
 
     if trailerBlip then
         RemoveBlip(trailerBlip)
     end
 
-    trailerBlipCoords = GetEntityCoords(trailer)
+    trailerBlipCoords = coords or GetEntityCoords(trailer)
     trailerBlipEntity = trailer
     trailerBlip = createVehicleBlip(trailer, trailerBlipCoords, 479, 'Job Trailer')
 

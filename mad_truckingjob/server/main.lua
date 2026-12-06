@@ -267,8 +267,6 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         end
     end
 
-    RegisterVehiclesForClient(source, citizenId, truck, trailer)
-
     local destination = getDeliveryDestination(contract)
     local reward = CalculatePayReward(trailerSpawnCoords, destination)
 
@@ -315,6 +313,8 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                     activeContracts[citizenId].currentDeliveryReward,
                                     activeContracts[citizenId].deliveriesDone)
     end
+
+    RegisterVehiclesForClient(source, citizenId, truck, trailer, activeContracts[citizenId].id)
 
     lib.print.debug('[OUT]', func_name, '-successRegisteringVehicle=', true, '-destination=', destination, '-newContractId=', newContractId, '-destinationBossId=', contractBoss.id)
     return true, destination, newContractId, contractBoss.id, nil
@@ -501,6 +501,7 @@ lib.callback.register('mad_truckingjob:server:getActiveJob', function(source)
         end
     end
 
+    local truckCoords, trailerCoords = GetActiveVehiclesCoordsForCitizenId(citizenId)
     exports.qbx_vehiclekeys:GiveKeys(source, vehicles.truck)
 
     local savedJob = {
@@ -508,6 +509,8 @@ lib.callback.register('mad_truckingjob:server:getActiveJob', function(source)
         contractTitle = contract.contractTitle,
         destination = destination,
         destinationBossId = destinationBoss.id,
+        truckCoords = truckCoords,
+        trailerCoords = trailerCoords,
         truckNetId = truckNetId,
         trailerNetId = trailerNetId
     }

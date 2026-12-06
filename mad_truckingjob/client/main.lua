@@ -1,13 +1,7 @@
 local contract = {
     id = nil,
-    destination = nil,
-    truck = nil,
-    trailer = nil,
-    truckNetId = nil,
-    trailerNetId = nil
+    destination = nil
 }
-
-local spawnAreaDebugZones = {}
 
 
 function GetContract()
@@ -51,36 +45,15 @@ function StartJob(contractTitle, startBossId)
     return contractId, destinationBossId
 end
 
-local function isInReturnDistance()
-    -- local func_name = debug.getinfo(1, 'n').name
-    -- lib.print.debug('[IN]', func_name, '-')  -- function is called too often to log
-
-    local coords = GetEntityCoords(PlayerPedId())
-    local distance = #(coords - contract.destination) < 15.0
-
-    -- lib.print.debug('[OUT]', func_name, '-distance=', distance)
-    return distance
-end
-
 function ClearJobContract()
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-')
 
-    if contract.truckNetId then
-        exports.ox_target:removeEntity(contract.truckNetId)
-    end
-    if contract.trailerNetId then
-        exports.ox_target:removeEntity(contract.trailerNetId)
-    end
-
+    ClearJobVehicles()
     ClearBlips()
 
     contract.id = nil
     contract.destination = nil
-    contract.truck = nil
-    contract.trailer = nil
-    contract.truckNetId = nil
-    contract.trailerNetId = nil
     SetTrailerDelivered(true)
     ClearCurrentJob()
 
@@ -150,202 +123,6 @@ function StartNewDelivery(contractTitle, startBossId)
     return true, destinationBossId
 end
 
-local function returnDeliveryVehicle(vehicle, completeFromBoss)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle, '-completeFromBoss=', completeFromBoss)
-
-    if not vehicle or type(completeFromBoss) ~= 'boolean' then
-        return error('Invalid input parameters!')
-    end
-
-    local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
-    local isTrailer = vehicleNetId == contract.trailerNetId
-    if not isTrailer and vehicleNetId ~= contract.truckNetId then
-        error('Invalid truck and trailer!', 1)
-    end
-
-    local errorMsg = lib.callback.await('mad_truckingjob:server:completeJobContract', false, contract.id, vehicleNetId, isTrailer, completeFromBoss)
-
-    if errorMsg then
-        lib.notify({
-            title = errorMsg,
-            type = 'warning'
-        })
-
-        lib.print.debug('[OUT]', func_name, '-')
-        return
-    end
-
-    exports.ox_target:removeEntity(vehicleNetId)
-
-    lib.notify({
-        title = 'Vehicle returned!',
-        type = 'info'
-    })
-
-    if isTrailer then
-        RemoveTrailerBlip()
-        contract.trailer = nil
-        contract.trailerNetId = nil
-        local destBossCords = GetBossCoords()
-        -- CreateDropOffBlip(destBossCords) -- TODO do we want an extra blip telling the player to go talk with the boss?
-        SetTrailerDelivered(true)
-    else
-        ClearJobContract()
-    end
-
-    lib.print.debug('[OUT]', func_name, '-')
-end
-
-local function getVehicleEntityFromNetworkId(vehNetId)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-vehNetId=', vehNetId)
-
-    if type(vehNetId) ~= 'number' or vehNetId <= 0 then
-        error(string.format('Invalid vehicle network ID: %s', tostring(vehNetId)), 1)
-    end
-
-    local veh = 0
-    local attempts = 0
-    local max_attempts = 10
-
-    while veh == 0 or not DoesEntityExist(veh) do
-        if attempts >= max_attempts then
-            error("Vehicle creation failed!", 1)
-        end
-
-        Wait(1000)  -- NEEDS TIME TO SYNCHRONIZE SLOW ASS
-
-        veh = NetworkGetEntityFromNetworkId(vehNetId)
-
-        attempts = attempts + 1
-    end
-
-    if attempts >= max_attempts then
-        error(string.format('Vehicle network ID %d did not become available on this client within %d seconds!', vehNetId, attempts), 1)
-    end
-
-    lib.print.debug('[OUT]', func_name, '-veh=', veh)
-    return veh
-end
-
-local function registerTruckTarget(truck, truckNetId)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-truck=', truck, '-truckNetId=', truckNetId)
-
-    exports.ox_target:addEntity(truckNetId, {
-        {
-            name = 'mad_truckingjob:return_truck',
-            icon = 'fa-solid fa-truck',
-            label = 'Return Truck',
-            distance = 2.5,
-
-            canInteract = function(entity)
-                return not contract.trailerNetId
-                    and NetworkGetNetworkIdFromEntity(entity) == contract.truckNetId
-                    and contract.destination ~= nil
-                    and isInReturnDistance()
-            end,
-            onSelect = function(data)
-                if contract.trailerNetId ~= nil then
-                    lib.notify({title = 'Can\'t return truck!',
-                                description = 'You have to return the trailer first.',
-                                type = 'error'})
-                else
-                    contract.truck = data.entity
-                    returnDeliveryVehicle(data.entity, false)
-                end
-            end
-        }
-    })
-
-    if Entity(truck).state.fuel == nil then
-        Entity(truck).state.fuel = 100
-    end
-
-    lib.print.debug('[OUT]', func_name, '-truck=', truck)
-    return truck
-end
-
-local function registerTrailerTarget(trailer, trailerNetId)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-trailer=', trailer, '-trailerNetId=', trailerNetId)
-
-    exports.ox_target:addEntity(trailerNetId, {
-        {
-            name = 'mad_truckingjob:return_trailer',
-            icon = 'fa-solid fa-trailer',
-            label = 'Return Trailer',
-            distance = 2.5,
-
-            canInteract = function(entity)
-                return NetworkGetNetworkIdFromEntity(entity) == contract.trailerNetId
-                    and contract.destination ~= nil
-                    and isInReturnDistance()
-            end,
-            onSelect = function(data)
-                contract.trailer = data.entity
-                returnDeliveryVehicle(data.entity, false)
-            end
-        }
-    })
-
-    lib.print.debug('[OUT]', func_name, '-trailer=', trailer)
-    return trailer
-end
-
-function FinishJobFromBoss()
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-')
-
-    local truck = contract.truckNetId and NetworkGetEntityFromNetworkId(contract.truckNetId)
-    if not truck or truck == 0 or not DoesEntityExist(truck) then
-        lib.notify({
-            title = 'Trucking job',
-            description = 'Your job truck is not in range. Move closer and try again.',
-            type = 'error'
-        })
-        return
-    end
-
-    contract.truck = truck
-    returnDeliveryVehicle(truck, true)
-
-    lib.print.debug('[OUT]', func_name, '-')
-end
-
-RegisterNetEvent('mad_truckingjob:client:registerVehicleTargets', function(truckNetId, trailerNetId)
-    local func_name = 'mad_truckingjob:client:registerVehicleTargets'
-    lib.print.debug('[IN]', func_name, '-truckNetId=', truckNetId, '-trailerNetId=', trailerNetId)
-
-    if not truckNetId and not contract.truckNetId then
-        error('Received invalid truck net ID', 1)
-    end
-
-    if truckNetId then
-        contract.truckNetId = truckNetId
-        if not contract.truck then
-            local truckEntity = getVehicleEntityFromNetworkId(truckNetId)
-            local truck = registerTruckTarget(truckEntity, truckNetId)
-            contract.truck = truck
-            CreateTruckBlip(truck)
-        end
-    end
-
-    if trailerNetId then
-        contract.trailerNetId = trailerNetId
-        local trailerEntity = getVehicleEntityFromNetworkId(trailerNetId)
-        local trailer = registerTrailerTarget(trailerEntity, trailerNetId)
-        contract.trailer = trailer
-        CreateTrailerBlip(trailer)
-    else
-        contract.trailer = nil
-        contract.trailerNetId = nil
-    end
-
-    lib.print.debug('[OUT]', func_name, '-')
-end)
-
 RegisterNetEvent('mad_truckingjob:client:jobExpired', function(contractId)
     local func_name = 'mad_truckingjob:client:jobExpired'
     lib.print.debug('[IN]', func_name, '-contractId=', contractId)
@@ -364,20 +141,6 @@ RegisterNetEvent('mad_truckingjob:client:jobExpired', function(contractId)
 
 
     lib.print.debug('[OUT]', func_name, '-')
-end)
-
-RegisterNetEvent('mad_truckingjob:client:toggleSpawnAreaDebug', function(coords, size)
-    local func_name = 'mad_truckingjob:client:toggleSpawnAreaDebug'
-    lib.print.debug('[IN]', func_name, '-coords=', coords, '-size=', size)
-
-    local spawnArea = lib.zones.box({
-                coords = vec3(coords.x, coords.y, coords.z),
-                size = size,
-                rotation = coords.w})
-    spawnArea:setDebug(true)
-    spawnAreaDebugZones[#spawnAreaDebugZones + 1] = spawnArea
-
-    lib.print.debug('[OUT]', func_name, '-spawnArea=', spawnArea)
 end)
 
 --- Restore the active job on resource restart or player reload
@@ -408,7 +171,7 @@ local function restoreActiveJob()
         return
     end
     if not savedJob.id or not savedJob.contractTitle or not savedJob.destination
-        or not savedJob.destinationBossId or not savedJob.truckNetId then
+        or not savedJob.destinationBossId or not savedJob.truckNetId or not savedJob.truckCoords then
         error('Server returned invalid saved trucking job data', 1)
     end
 
@@ -420,8 +183,16 @@ local function restoreActiveJob()
     )
     RestoreCurrentJob(savedJob.contractTitle, savedJob.destinationBossId, not savedJob.trailerNetId)
     CreateDropOffBlip(contract.destination)
+    CreateTruckBlip(nil, savedJob.truckCoords)
+    if savedJob.trailerNetId then
+        if not savedJob.trailerCoords then
+            error('Server returned invalid saved trucking trailer coordinates', 1)
+        end
+        CreateTrailerBlip(nil, savedJob.trailerCoords)
+    end
     TriggerEvent(
         'mad_truckingjob:client:registerVehicleTargets',
+        savedJob.id,
         savedJob.truckNetId,
         savedJob.trailerNetId
     )
@@ -452,14 +223,6 @@ AddEventHandler('onResourceStop', function(resource)
     if resource ~= GetCurrentResourceName() then
         return
     end
-
-    for _, zone in ipairs(spawnAreaDebugZones) do
-        if zone then
-            zone:setDebug(false)
-            zone:remove()
-        end
-    end
-    spawnAreaDebugZones = {}
 
     ClearJobContract()
     lib.print.debug('[OUT]', func_name, '-')

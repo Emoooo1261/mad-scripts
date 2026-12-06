@@ -285,11 +285,11 @@ local function detSpawnCoordsPair(truckCoordsList, trailerCoordsList)
     return nil, nil, nil
 end
 
-function RegisterVehiclesForClient(source, citizenId, truck, trailer)
+function RegisterVehiclesForClient(source, citizenId, truck, trailer, contractId)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-truck=', truck, '-trailer=', trailer)
+    lib.print.debug('[IN]', func_name, '-contractId=', contractId, '-truck=', truck, '-trailer=', trailer)
 
-    if not trailer or (not truck and not activeJobVehicles[citizenId]) then  -- or activeJobVehicles[citizenId].truck ??
+    if not contractId or not trailer or (not truck and not activeJobVehicles[citizenId]) then
         error('Invalid inputs!', 1)
     end
 
@@ -304,7 +304,7 @@ function RegisterVehiclesForClient(source, citizenId, truck, trailer)
     local trailerNetId = NetworkGetNetworkIdFromEntity(trailer)
 
     -- provide NetId so that vehicle is consistent between client and server, if false the Client Event will notify about problem
-    TriggerClientEvent('mad_truckingjob:client:registerVehicleTargets', source, truckNetId, trailerNetId)
+    TriggerClientEvent('mad_truckingjob:client:registerVehicleTargets', source, contractId, truckNetId, trailerNetId)
 
 
     lib.print.debug('[OUT]', func_name, '-truckNetId=', truckNetId, '-trailerNetId=', trailerNetId)
