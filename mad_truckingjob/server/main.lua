@@ -199,13 +199,13 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
     local playerPed = GetPlayerPed(source)
     if not DoesEntityExist(playerPed) then
         warn(string.format('%s - Could not verify player proximity to start boss.', func_name))
-        return false, nil, nil, 'Could not verify your location. Please try again.'
+        return false, nil, nil, nil, 'Could not verify your location. Please try again.'
     end
 
     local startBossCoords = vec3(startBoss.coords.x, startBoss.coords.y, startBoss.coords.z)
     if #(GetEntityCoords(playerPed) - startBossCoords) > startBoss.targetDistance then
         warn(string.format('%s - Player is too far from start boss %s.', func_name, startBossId))
-        return false, nil, nil, 'You must be near the selected trucking boss to start a delivery.'
+        return false, nil, nil, nil, 'You must be near the selected trucking boss to start a delivery.'
     end
 
     local contract, contractBoss = GetContractData(contractTitle)
@@ -233,10 +233,10 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         local activeVehicles = GetActiveJobVehiclesForCitizenId(citizenId)
         if activeContracts[citizenId].currentDeliveryReward ~= 0
             or (activeVehicles and activeVehicles.trailer) then
-            return false, nil, nil, 'Return your current trailer before starting another delivery.'
+            return false, nil, nil, nil, 'Return your current trailer before starting another delivery.'
         end
         if not activeVehicles or not activeVehicles.truck or not DoesEntityExist(activeVehicles.truck) then
-            return false, nil, nil, 'Your job truck is unavailable.'
+            return false, nil, nil, nil, 'Your job truck is unavailable.'
         end
     end
 
@@ -251,7 +251,7 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         isSpawnAreaEmpty, truck, trailer, truckSpawnCoords, trailerSpawnCoords = SpawnBothTruckAndTrailer(startBoss)
         if not isSpawnAreaEmpty then
             warn(string.format('%s - No matching unoccupied truck/trailer spawn pair.', func_name))
-            return false, nil, nil
+            return false, nil, nil, nil, nil
         end
 
     else
@@ -263,7 +263,7 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
         )
         if not isSpawnAreaEmpty then
             warn(string.format('%s - Trailer spawn area is occupied.', func_name))
-            return false, nil, nil
+            return false, nil, nil, nil, nil
         end
     end
 
@@ -316,8 +316,8 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
                                     activeContracts[citizenId].deliveriesDone)
     end
 
-    lib.print.debug('[OUT]', func_name, '-successRegisteringVehicle=', true, '-destination=', destination, '-newContractId=', newContractId)
-    return true, destination, newContractId
+    lib.print.debug('[OUT]', func_name, '-successRegisteringVehicle=', true, '-destination=', destination, '-newContractId=', newContractId, '-destinationBossId=', contractBoss.id)
+    return true, destination, newContractId, contractBoss.id, nil
 end)
 
 lib.callback.register('mad_truckingjob:server:completeJobContract', function(source, contractId, vehicleNetId, isTrailer, completeFromBoss)

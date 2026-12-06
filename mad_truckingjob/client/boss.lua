@@ -69,11 +69,11 @@ local function selectContract(contractTitle, startBossId, destBossPedId)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-contractTitle=', contractTitle, '-destBossPedId=', destBossPedId)
 
-    local contractId = StartJob(contractTitle, startBossId)
+    local contractId, destinationBossId = StartJob(contractTitle, startBossId)
 
     if contractId then
         currentJob.contract = contractTitle
-        currentJob.destBossId = destBossPedId
+        currentJob.destBossId = destinationBossId or destBossPedId
 
         isTrailerDelivered = false
     end
@@ -143,8 +143,12 @@ local function openJobsMenu(contracts, currBossPedId)
                         icon = 'truck',
 
                         onSelect = function()
-                            local startedNewDelivery = StartNewDelivery(contract.title, currBossPedId)
+                            local startedNewDelivery, destinationBossId = StartNewDelivery(contract.title, currBossPedId)
                             if startedNewDelivery then
+                                if destinationBossId then
+                                    currentJob.contract = contract.title
+                                    currentJob.destBossId = destinationBossId
+                                end
                                 isTrailerDelivered = false
                             end
                         end

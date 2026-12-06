@@ -23,7 +23,7 @@ function StartJob(contractTitle, startBossId)
     lib.print.debug('[IN]', func_name, '-contractTitle=', contractTitle)
 
     local isFirstDelivery = true
-    local successSpawningVehicles, destination, contractId, errorMessage = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, nil, contractTitle, startBossId, isFirstDelivery)
+    local successSpawningVehicles, destination, contractId, destinationBossId, errorMessage = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, nil, contractTitle, startBossId, isFirstDelivery)
 
     if successSpawningVehicles == nil then
         error("Server returned invalid parameters when trying to create a job contract!", 1)
@@ -38,7 +38,7 @@ function StartJob(contractTitle, startBossId)
         return nil
     end
 
-    if not contractId or not destination then
+    if not contractId or not destination or not destinationBossId then
         error("Server returned invalid parameters when trying to create a job contract!", 1)
     end
 
@@ -47,8 +47,8 @@ function StartJob(contractTitle, startBossId)
 
     CreateDropOffBlip(destination)
 
-    lib.print.debug('[OUT]', func_name, '-contractId=', contractId)
-    return contractId
+    lib.print.debug('[OUT]', func_name, '-contractId=', contractId, '-destinationBossId=', destinationBossId)
+    return contractId, destinationBossId
 end
 
 local function isInReturnDistance()
@@ -122,7 +122,14 @@ function StartNewDelivery(contractTitle, startBossId)
     lib.print.debug('[IN]', func_name, '-')
 
     local isFirstDelivery = false
-    local successSpawningVehicle, destination, _, errorMessage = lib.callback.await('mad_truckingjob:server:startNewDelivery', false, contract.id, contractTitle, startBossId, isFirstDelivery)
+    local successSpawningVehicle, destination, _, destinationBossId, errorMessage = lib.callback.await(
+        'mad_truckingjob:server:startNewDelivery',
+        false,
+        contract.id,
+        contractTitle,
+        startBossId,
+        isFirstDelivery
+    )
 
     if successSpawningVehicle == nil then
         error("Server returned invalid parameters when trying to create a job contract!", 1)
@@ -140,7 +147,7 @@ function StartNewDelivery(contractTitle, startBossId)
     CreateDropOffBlip(destination)
 
     lib.print.debug('[OUT]', func_name, '-')
-    return true
+    return true, destinationBossId
 end
 
 local function returnDeliveryVehicle(vehicle, completeFromBoss)
