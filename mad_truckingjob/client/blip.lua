@@ -2,61 +2,112 @@ local bossBlips = {}
 local destBlip = nil
 local truckBlip = nil
 local trailerBlip = nil
-local isTruckBlipThreadRunning = false
+local truckBlipEntity = nil
+local trailerBlipEntity = nil
+local truckBlipCoords = nil
+local trailerBlipCoords = nil
+local isVehicleBlipThreadRunning = false
 
-local function startTruckBlipThread()
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-')
+local function getStreamedVehicle(entity, netId)
+    if netId then
+        local networkEntity = NetworkGetEntityFromNetworkId(netId)
+        if networkEntity ~= 0 and DoesEntityExist(networkEntity) then
+            return networkEntity
+        end
+    end
 
-    if isTruckBlipThreadRunning then
-        lib.print.debug('[-]', func_name, 'Truck blip thread already running.')
+    if entity and DoesEntityExist(entity)
+        and (not netId or NetworkGetNetworkIdFromEntity(entity) == netId) then
+        return entity
+    end
+end
+
+local function createVehicleBlip(entity, coords, sprite, name)
+    local blip
+    if entity then
+        blip = AddBlipForEntity(entity)
+    else
+        blip = AddBlipForCoord(coords.x, coords.y, coords.z)
+    end
+
+    SetBlipSprite(blip, sprite)
+    SetBlipColour(blip, 30)
+    SetBlipScale(blip, 0.6)
+
+    BeginTextCommandSetBlipName('STRING')
+    AddTextComponentString(name)
+    EndTextCommandSetBlipName(blip)
+
+    return blip
+end
+
+local function refreshVehicleBlip(blip, entity, lastKnownCoords, netId, sprite, name)
+    local streamedEntity = getStreamedVehicle(entity, netId)
+    if streamedEntity then
+        lastKnownCoords = GetEntityCoords(streamedEntity)
+        if streamedEntity ~= entity or not DoesBlipExist(blip) then
+            if DoesBlipExist(blip) then
+                RemoveBlip(blip)
+            end
+            blip = createVehicleBlip(streamedEntity, lastKnownCoords, sprite, name)
+        end
+        return blip, streamedEntity, lastKnownCoords, streamedEntity
+    end
+
+    if entity or not DoesBlipExist(blip) then
+        if DoesBlipExist(blip) then
+            RemoveBlip(blip)
+        end
+        blip = createVehicleBlip(nil, lastKnownCoords, sprite, name)
+    end
+
+    return blip, nil, lastKnownCoords, nil
+end
+
+local function startVehicleBlipThread()
+    if isVehicleBlipThreadRunning then
         return
     end
 
-    isTruckBlipThreadRunning = true
+    isVehicleBlipThreadRunning = true
 
     CreateThread(function()
-        lib.print.debug('[-]', func_name, 'Truck blip thread started.')
-        while truckBlip do
+        while truckBlip or trailerBlip do
             local contract = GetContract()
-            local playerPed = PlayerPedId()
-            local shouldHide = contract.truck ~= nil
-                and DoesEntityExist(contract.truck)
-                and GetPedInVehicleSeat(contract.truck, -1) == playerPed
 
-            SetBlipDisplay(truckBlip, shouldHide and 0 or 2)  -- 0 hides, 2 shows the blip
-            Wait(5000)
+            if truckBlip then
+                local truck
+                truckBlip, truckBlipEntity, truckBlipCoords, truck =
+                    refreshVehicleBlip(
+                        truckBlip,
+                        truckBlipEntity,
+                        truckBlipCoords,
+                        contract.truckNetId,
+                        477,
+                        'Job Truck'
+                    )
 
+                local shouldHide = truck and GetPedInVehicleSeat(truck, -1) == PlayerPedId()
+                SetBlipDisplay(truckBlip, shouldHide and 0 or 2)
+            end
+
+            if trailerBlip then
+                trailerBlip, trailerBlipEntity, trailerBlipCoords =
+                    refreshVehicleBlip(
+                        trailerBlip,
+                        trailerBlipEntity,
+                        trailerBlipCoords,
+                        contract.trailerNetId,
+                        479,
+                        'Job Trailer'
+                    )
+            end
+
+            Wait(2000)
         end
 
-        lib.print.debug('[-]', func_name, 'Truck blip thread stopped.')
-        isTruckBlipThreadRunning = false
+        isVehicleBlipThreadRunning = false
     end)
-
-    lib.print.debug('[OUT]', func_name, '-')
-end
-
-function CreateTruckBlip(truck)
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-truck=', truck)
-
-    if truckBlip then
-        RemoveBlip(truckBlip)
-    end
-
-    truckBlip = AddBlipForEntity(truck)
-
-    SetBlipSprite(truckBlip, 477)
-    SetBlipColour(truckBlip, 30)
-    SetBlipScale(truckBlip, 0.6)
-
-    BeginTextCommandSetBlipName('STRING')
-    AddTextComponentString('Job Truck')
-    EndTextCommandSetBlipName(truckBlip)
-
-    startTruckBlipThread()
-
-    lib.print.debug('[OUT]', func_name, '-blip=', truckBlip)
 end
 
 function CreateDropOffBlip(destination)
@@ -110,6 +161,23 @@ function CreateBossBlip(coords)
     lib.print.debug('[OUT]', func_name, '-')
 end
 
+function CreateTruckBlip(truck)
+    local func_name = debug.getinfo(1, 'n').name
+    lib.print.debug('[IN]', func_name, '-truck=', truck)
+
+    if truckBlip then
+        RemoveBlip(truckBlip)
+    end
+
+    truckBlipCoords = GetEntityCoords(truck)
+    truckBlipEntity = truck
+    truckBlip = createVehicleBlip(truck, truckBlipCoords, 477, 'Job Truck')
+
+    startVehicleBlipThread()
+
+    lib.print.debug('[OUT]', func_name, '-blip=', truckBlip)
+end
+
 function CreateTrailerBlip(trailer)
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-trailer=', trailer)
@@ -118,28 +186,13 @@ function CreateTrailerBlip(trailer)
         RemoveBlip(trailerBlip)
     end
 
-    trailerBlip = AddBlipForEntity(trailer)
+    trailerBlipCoords = GetEntityCoords(trailer)
+    trailerBlipEntity = trailer
+    trailerBlip = createVehicleBlip(trailer, trailerBlipCoords, 479, 'Job Trailer')
 
-    SetBlipSprite(trailerBlip, 479)
-    SetBlipColour(trailerBlip, 30)
-    SetBlipScale(trailerBlip, 0.6)
-
-    BeginTextCommandSetBlipName('STRING')
-    AddTextComponentString('Job Trailer')
-    EndTextCommandSetBlipName(trailerBlip)
+    startVehicleBlipThread()
 
     lib.print.debug('[OUT]', func_name, '-blip=', trailerBlip)
-end
-
-function SetBlipsToFinishJob()
-    local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-')
-
-    local contract = GetContract()
-    CreateDropOffBlip(contract.destination)
-    -- createTruckBlip(contract.truck)
-
-    lib.print.debug('[OUT]', func_name, '-')
 end
 
 function RemoveTrailerBlip()
@@ -150,6 +203,8 @@ function RemoveTrailerBlip()
         RemoveBlip(trailerBlip)
     end
     trailerBlip = nil
+    trailerBlipEntity = nil
+    trailerBlipCoords = nil
 
     lib.print.debug('[OUT]', func_name, '-')
 end
@@ -169,6 +224,8 @@ function ClearBlips()
 
     destBlip = nil
     truckBlip = nil
+    truckBlipEntity = nil
+    truckBlipCoords = nil
 
     lib.print.debug('[OUT]', func_name, '-')
 end
@@ -191,7 +248,7 @@ AddEventHandler('onResourceStop', function(resource)
 
     ClearBlips()
 
-    isTruckBlipThreadRunning = false
+    isVehicleBlipThreadRunning = false
 
     lib.print.debug('[OUT]', func_name, '-')
 end)

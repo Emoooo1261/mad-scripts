@@ -2,7 +2,9 @@ local contract = {
     id = nil,
     destination = nil,
     truck = nil,
-    trailer = nil
+    trailer = nil,
+    truckNetId = nil,
+    trailerNetId = nil
 }
 
 local spawnAreaDebugZones = {}
@@ -64,12 +66,21 @@ function ClearJobContract()
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-')
 
+    if contract.truckNetId then
+        exports.ox_target:removeEntity(contract.truckNetId)
+    end
+    if contract.trailerNetId then
+        exports.ox_target:removeEntity(contract.trailerNetId)
+    end
+
     ClearBlips()
 
     contract.id = nil
     contract.destination = nil
     contract.truck = nil
     contract.trailer = nil
+    contract.truckNetId = nil
+    contract.trailerNetId = nil
     SetTrailerDelivered(true)
     ClearCurrentJob()
 
@@ -92,13 +103,6 @@ function CancelJobContract()
             type = 'error'
         })
         return false
-    end
-
-    if contract.truck and DoesEntityExist(contract.truck) then
-        exports.ox_target:removeLocalEntity(contract.truck)
-    end
-    if contract.trailer and DoesEntityExist(contract.trailer) then
-        exports.ox_target:removeLocalEntity(contract.trailer)
     end
 
     ClearJobContract()
@@ -147,16 +151,12 @@ local function returnDeliveryVehicle(vehicle, completeFromBoss)
         return error('Invalid input parameters!')
     end
 
-    local isTrailer = false
-    if contract.truck and contract.truck == vehicle then
-        isTrailer = false
-    elseif contract.trailer and contract.trailer == vehicle then
-        isTrailer = true
-    else
+    local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
+    local isTrailer = vehicleNetId == contract.trailerNetId
+    if not isTrailer and vehicleNetId ~= contract.truckNetId then
         error('Invalid truck and trailer!', 1)
     end
 
-    local vehicleNetId = NetworkGetNetworkIdFromEntity(vehicle)
     local errorMsg = lib.callback.await('mad_truckingjob:server:completeJobContract', false, contract.id, vehicleNetId, isTrailer, completeFromBoss)
 
     if errorMsg then
@@ -169,7 +169,7 @@ local function returnDeliveryVehicle(vehicle, completeFromBoss)
         return
     end
 
-    exports.ox_target:removeLocalEntity(vehicle)
+    exports.ox_target:removeEntity(vehicleNetId)
 
     lib.notify({
         title = 'Vehicle returned!',
@@ -179,6 +179,7 @@ local function returnDeliveryVehicle(vehicle, completeFromBoss)
     if isTrailer then
         RemoveTrailerBlip()
         contract.trailer = nil
+        contract.trailerNetId = nil
         local destBossCords = GetBossCoords()
         -- CreateDropOffBlip(destBossCords) -- TODO do we want an extra blip telling the player to go talk with the boss?
         SetTrailerDelivered(true)
@@ -221,13 +222,11 @@ local function getVehicleEntityFromNetworkId(vehNetId)
     return veh
 end
 
-local function registerTruckTarget(truckNetId)
+local function registerTruckTarget(truck, truckNetId)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-truckNetId=', truckNetId)
+    lib.print.debug('[IN]', func_name, '-truck=', truck, '-truckNetId=', truckNetId)
 
-    local truck = getVehicleEntityFromNetworkId(truckNetId)
-
-    exports.ox_target:addLocalEntity(truck, {
+    exports.ox_target:addEntity(truckNetId, {
         {
             name = 'mad_truckingjob:return_truck',
             icon = 'fa-solid fa-truck',
@@ -235,14 +234,18 @@ local function registerTruckTarget(truckNetId)
             distance = 2.5,
 
             canInteract = function(entity)
-                return not contract.trailer and entity == truck and contract.destination ~= nil and isInReturnDistance()  -- is this check too much?
+                return not contract.trailerNetId
+                    and NetworkGetNetworkIdFromEntity(entity) == contract.truckNetId
+                    and contract.destination ~= nil
+                    and isInReturnDistance()
             end,
             onSelect = function(data)
-                if contract.trailer ~= nil then
+                if contract.trailerNetId ~= nil then
                     lib.notify({title = 'Can\'t return truck!',
                                 description = 'You have to return the trailer first.',
                                 type = 'error'})
                 else
+                    contract.truck = data.entity
                     returnDeliveryVehicle(data.entity, false)
                 end
             end
@@ -257,13 +260,11 @@ local function registerTruckTarget(truckNetId)
     return truck
 end
 
-local function registerTrailerTarget(trailerNetId)
+local function registerTrailerTarget(trailer, trailerNetId)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-trailerNetId=', trailerNetId)
+    lib.print.debug('[IN]', func_name, '-trailer=', trailer, '-trailerNetId=', trailerNetId)
 
-    local trailer = getVehicleEntityFromNetworkId(trailerNetId)
-
-    exports.ox_target:addLocalEntity(trailer, {
+    exports.ox_target:addEntity(trailerNetId, {
         {
             name = 'mad_truckingjob:return_trailer',
             icon = 'fa-solid fa-trailer',
@@ -271,9 +272,12 @@ local function registerTrailerTarget(trailerNetId)
             distance = 2.5,
 
             canInteract = function(entity)
-                return entity == trailer and contract.destination ~= nil and isInReturnDistance()  -- is this check too much?
+                return NetworkGetNetworkIdFromEntity(entity) == contract.trailerNetId
+                    and contract.destination ~= nil
+                    and isInReturnDistance()
             end,
             onSelect = function(data)
+                contract.trailer = data.entity
                 returnDeliveryVehicle(data.entity, false)
             end
         }
@@ -287,7 +291,18 @@ function FinishJobFromBoss()
     local func_name = debug.getinfo(1, 'n').name
     lib.print.debug('[IN]', func_name, '-')
 
-    returnDeliveryVehicle(contract.truck, true)
+    local truck = contract.truckNetId and NetworkGetEntityFromNetworkId(contract.truckNetId)
+    if not truck or truck == 0 or not DoesEntityExist(truck) then
+        lib.notify({
+            title = 'Trucking job',
+            description = 'Your job truck is not in range. Move closer and try again.',
+            type = 'error'
+        })
+        return
+    end
+
+    contract.truck = truck
+    returnDeliveryVehicle(truck, true)
 
     lib.print.debug('[OUT]', func_name, '-')
 end
@@ -296,23 +311,29 @@ RegisterNetEvent('mad_truckingjob:client:registerVehicleTargets', function(truck
     local func_name = 'mad_truckingjob:client:registerVehicleTargets'
     lib.print.debug('[IN]', func_name, '-truckNetId=', truckNetId, '-trailerNetId=', trailerNetId)
 
-    if not truckNetId and not contract.truck then
+    if not truckNetId and not contract.truckNetId then
         error('Received invalid truck net ID', 1)
     end
 
-    if truckNetId and not contract.truck then
-        local truck = registerTruckTarget(truckNetId)
-        contract.truck = truck
-        CreateTruckBlip(truck)
-
+    if truckNetId then
+        contract.truckNetId = truckNetId
+        if not contract.truck then
+            local truckEntity = getVehicleEntityFromNetworkId(truckNetId)
+            local truck = registerTruckTarget(truckEntity, truckNetId)
+            contract.truck = truck
+            CreateTruckBlip(truck)
+        end
     end
 
     if trailerNetId then
-        local trailer = registerTrailerTarget(trailerNetId)
+        contract.trailerNetId = trailerNetId
+        local trailerEntity = getVehicleEntityFromNetworkId(trailerNetId)
+        local trailer = registerTrailerTarget(trailerEntity, trailerNetId)
         contract.trailer = trailer
         CreateTrailerBlip(trailer)
     else
         contract.trailer = nil
+        contract.trailerNetId = nil
     end
 
     lib.print.debug('[OUT]', func_name, '-')
@@ -423,13 +444,6 @@ AddEventHandler('onResourceStop', function(resource)
 
     if resource ~= GetCurrentResourceName() then
         return
-    end
-
-    if contract.truck and DoesEntityExist(contract.truck) then
-        exports.ox_target:removeLocalEntity(contract.truck)
-    end
-    if contract.trailer and DoesEntityExist(contract.trailer) then
-        exports.ox_target:removeLocalEntity(contract.trailer)
     end
 
     for _, zone in ipairs(spawnAreaDebugZones) do

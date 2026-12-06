@@ -123,7 +123,7 @@ local function openJobsMenu(contracts, currBossPedId)
         if isTrailerDelivered and currentJob.destBossId == currBossPedId then
             contextTitle = 'Get new trailer. Select from available jobs.'
             local title = 'Return truck and finish job.'
-            local description = 'Go return the truck and come back to get paid.'
+            local description = 'Return the truck and get paid.'
 
             options[1] = {
                 title = title,
@@ -131,7 +131,6 @@ local function openJobsMenu(contracts, currBossPedId)
                 icon = 'truck',
 
                 onSelect = function()
-                    SetBlipsToFinishJob()
                     FinishJobFromBoss()
                 end
             }
