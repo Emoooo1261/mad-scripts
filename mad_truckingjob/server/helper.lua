@@ -68,7 +68,7 @@ function IsPlayerNearAnyBoss(source)
     local playerCoords = GetEntityCoords(playerPed)
     for _, bossData in ipairs(configShared.bossPeds) do
         local bossCoords = vec3(bossData.coords.x, bossData.coords.y, bossData.coords.z)
-        if #(playerCoords - bossCoords) <= bossData.targetDistance then
+        if #(playerCoords - bossCoords) <= bossData.targetDistance + 2.0 then
             return true
         end
     end

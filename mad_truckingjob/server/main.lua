@@ -169,12 +169,21 @@ local function startExpirationThread()
     lib.print.debug('[OUT]', func_name, '-')
 end
 
-local function isVehicleBroken(vehicle)
+local function isVehicleBroken(vehicle, isTrailer)
     local func_name = debug.getinfo(1, 'n').name
-    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle)
+    lib.print.debug('[IN]', func_name, '-vehicle=', vehicle, 'isTrailer=', isTrailer)
 
-    local isBroken = GetVehicleEngineHealth(vehicle) < 300.0
-        or GetVehicleBodyHealth(vehicle) < 300.0
+    local isBroken = false
+    if isTrailer then
+        -- This is the only thing that works for trailers and it doesn't work for trucks idk
+        print("GetEntityHealth(vehicle)", GetEntityHealth(vehicle))
+        isBroken = GetEntityHealth(vehicle) <= 300
+    else
+        print("GetVehicleEngineHealth(vehicle)", GetVehicleEngineHealth(vehicle))
+        print("GetVehicleBodyHealth(vehicle)", GetVehicleBodyHealth(vehicle))
+        isBroken = GetVehicleEngineHealth(vehicle) <= 300.0
+            or GetVehicleBodyHealth(vehicle) <= 300.0
+    end
 
     lib.print.debug('[OUT]', func_name, '-isBroken=', isBroken)
     return isBroken
@@ -203,8 +212,15 @@ lib.callback.register('mad_truckingjob:server:startNewDelivery', function(source
     end
 
     local startBossCoords = vec3(startBoss.coords.x, startBoss.coords.y, startBoss.coords.z)
-    if #(GetEntityCoords(playerPed) - startBossCoords) > startBoss.targetDistance then
-        warn(string.format('%s - Player is too far from start boss %s.', func_name, startBossId))
+    -- The validation checks the distance by comparing the coords of the ped with the coords of the player.
+    -- This is different than the entity interaction distance. That's why a small tolerance is required,
+    -- otherwise validation may fail even when player is able to interact with the ped.
+    local distanceTolerance = 2.0
+    local maxDistance = startBoss.targetDistance + distanceTolerance
+    local distanceToBoss = #(GetEntityCoords(playerPed) - startBossCoords)
+    if distanceToBoss > maxDistance then
+        local distanceFromBoss = distanceToBoss - maxDistance
+        warn(string.format('%s - Player is too far (%s meters) from start boss %s.', func_name, distanceFromBoss, startBossId))
         return false, nil, nil, nil, 'You must be near the selected trucking boss to start a delivery.'
     end
 
@@ -354,9 +370,8 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
         end
 
         -- If trailer is broken the reward for the current delivery is halved
-        if isVehicleBroken(vehicle) then
-            local discountedDeliveryReward = math.floor(currentDeliveryReward * 0.5)
-            activeContracts[citizenId].reward = activeContracts[citizenId].reward - currentDeliveryReward + discountedDeliveryReward
+        if isVehicleBroken(vehicle, true) then
+            activeContracts[citizenId].reward = math.floor(activeContracts[citizenId].reward - (currentDeliveryReward * 0.5))
         end
         activeContracts[citizenId].deliveriesDone = activeContracts[citizenId].deliveriesDone + 1
         activeContracts[citizenId].currentDeliveryReward = 0
@@ -374,7 +389,7 @@ lib.callback.register('mad_truckingjob:server:completeJobContract', function(sou
                                     activeContracts[citizenId].deliveriesDone)
     else
         -- If truck is broken the reward for the whole job is halved
-        if isVehicleBroken(vehicle) then
+        if isVehicleBroken(vehicle, false) then
             activeContracts[citizenId].reward = math.floor(activeContracts[citizenId].reward * 0.5)
         end
         local finalReward = math.floor(

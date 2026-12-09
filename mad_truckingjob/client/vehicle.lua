@@ -41,7 +41,7 @@ local function isInReturnDistance()
     end
 
     local coords = GetEntityCoords(PlayerPedId())
-    return #(coords - contract.destination) < 15.0
+    return #(coords - contract.destination) < 15.0 -- TODO add this to config file
 end
 
 function ReturnDeliveryVehicle(vehicle, completeFromBoss)
@@ -105,7 +105,7 @@ local function registerTruckTarget(truck, truckNetId)
             name = 'mad_truckingjob:return_truck',
             icon = 'fa-solid fa-truck',
             label = 'Return Truck',
-            distance = 2.5,
+            distance = 3.0, -- TODO add this to config file
 
             canInteract = function(entity)
                 local contract = GetContract()
@@ -144,7 +144,7 @@ local function registerTrailerTarget(trailer, trailerNetId)
             name = 'mad_truckingjob:return_trailer',
             icon = 'fa-solid fa-trailer',
             label = 'Return Trailer',
-            distance = 2.5,
+            distance = 3.0,  -- TODO add this to config file
 
             canInteract = function(entity)
                 local contract = GetContract()
